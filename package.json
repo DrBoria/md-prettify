@@ -20,14 +20,14 @@
     "lint": "eslint apps packages",
     "typecheck": "tsc -p apps/backend/tsconfig.json --noEmit && tsc -p packages/vscode-extension/tsconfig.json --noEmit && tsc -p packages/webstorm-extension/tsconfig.json --noEmit && tsc -p packages/types/tsconfig.json --noEmit && tsc -p packages/utils/tsconfig.json --noEmit",
     "build": "rm -rf packages/types/out packages/utils/out && tsc -p packages/types/tsconfig.build.json && tsc -p packages/utils/tsconfig.build.json",
-    "architecture": "node node_modules/@md-code/follow-architecture/dist/bin/follow-architecture.js $(node scripts/fa-ignore.mjs)",
+    "architecture": "node node_modules/@md-code/follow-architecture/dist/bin/follow-architecture.js $(node scripts/fa-ignore.mjs | xargs)",
     "check": "bash scripts/guard.sh 'pnpm format && pnpm build && pnpm lint && pnpm typecheck'",
     "test": "bash scripts/guard.sh 'bash scripts/test-all.sh'"
   },
   "devDependencies": {
     "@md-code/component-uniqueness": "^0.3.2",
     "@md-code/entities-uniqueness": "^0.3.2",
-    "@md-code/follow-architecture": "^0.3.2",
+    "@md-code/follow-architecture": "^0.3.3",
     "@md-code/utils-uniqueness": "^0.3.2",
     "@md-prettify/eslint": "workspace:*",
     "@vscode/test-electron": "^3.1.0",

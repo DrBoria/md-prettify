@@ -40,7 +40,7 @@
 		"mocha": "^3.1.1",
 		"typescript": "^5.5.0",
 		"@md-prettify/tsconfig": "workspace:*",
-		"vscode-extension-devtool-mcp": "file:../../../vscode-extension-devtool-mcp"
+		"vscode-extension-devtool-mcp": "file:../../../md-starter/packages/vscode-extension-devtool-mcp"
 	},
 	"engines": {
 		"vscode": "^1.90.0"
