@@ -67,6 +67,10 @@ const architectureRule = [
 		ignoreDirs: ARCH_IGNORED_DIRS,
 		ignores: ARCH_IGNORED_PATHS,
 		exportPath: ARCH_OVERVIEW_PATH,
+		// The repo ships no `scripts/index-warm.mjs`, so the shared index gate
+		// would report "the index is not built" on every file and check none of
+		// them. `false` turns the gate off: the rule reads what it needs itself.
+		indexPath: false,
 		// The TOOL's own inputs, not the architecture's: files whose CONTENT a rule
 		// may need. A key declared here and missing on disk is reported by the rule
 		// instead of silently reading nothing.
@@ -144,6 +148,9 @@ export default [
 				"error",
 				{
 					root: here,
+					// Same reason as the architecture rule above: no warm index in
+					// this repo, so parse inline instead of checking nothing.
+					indexPath: "off",
 					tsconfig: "tsconfig.json",
 					// Types come from the checker, so the rule needs a PROGRAM: `paths`,
 					// `baseUrl` and module resolution live in a tsconfig. Each file is read
@@ -168,6 +175,9 @@ export default [
 				"error",
 				{
 					root: here,
+					// Same reason as the architecture rule above: no warm index in
+					// this repo, so parse inline instead of checking nothing.
+					indexPath: "off",
 					tsconfig: "tsconfig.json",
 					// Imported components are resolved with TypeScript, so an alias resolves
 					// through the same config. Nearest tsconfig first; this is the fallback.
@@ -188,6 +198,9 @@ export default [
 				"error",
 				{
 					root: here,
+					// Same reason as the architecture rule above: no warm index in
+					// this repo, so parse inline instead of checking nothing.
+					indexPath: "off",
 					tsconfig: "tsconfig.json",
 					// Member types come from the checker: without a program an imported type
 					// reads as `any` and two different shapes compare equal. Nearest tsconfig

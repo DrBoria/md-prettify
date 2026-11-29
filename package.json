@@ -24,10 +24,10 @@
     "test": "bash scripts/guard.sh 'bash scripts/test-all.sh'"
   },
   "devDependencies": {
-    "@md-code/component-uniqueness": "file:../component-uniqueness",
-    "@md-code/entities-uniqueness": "file:../entities-uniqueness",
-    "@md-code/follow-architecture": "file:../follow-architecture",
-    "@md-code/utils-uniqueness": "file:../utils-uniqueness",
+    "@md-code/component-uniqueness": "^0.3.2",
+    "@md-code/entities-uniqueness": "^0.3.2",
+    "@md-code/follow-architecture": "^0.3.2",
+    "@md-code/utils-uniqueness": "^0.3.2",
     "@md-prettify/eslint": "workspace:*",
     "@vscode/test-electron": "^3.1.0",
     "eslint": "^9.22.0",

@@ -1,732 +1,461 @@
+# md-prettify architecture, written for @md-code/follow-architecture 0.3.2.
+#
+# Four sections and nothing else:
+#   aliases  — the names the code imports that no path can follow.
+#   entities — WHAT a piece of code is, and what it may touch (the closed world:
+#              a piece no entity describes is granted nothing).
+#   nodes    — WHERE every piece lives: the real folders, closed by names.
+#   rules    — the laws no entity and no place can state.
+#
+# Read them in that order: a piece gets its identity from `entities`, its home
+# from `nodes`, its permissions from its entity, and only what is left over from
+# `rules`.
+
 # Package names the code imports but no path can follow: without them every
 # `@md-prettify/…` import resolves to nothing, so the tool sees no edge at all.
 aliases:
   "@md-prettify/utils": packages/utils/index.ts
   "@md-prettify/types": packages/types/index.ts
 
-# ── codeRoles ────────────────────────────────────────────────────────────────
+# ── entities ─────────────────────────────────────────────────────────────────
 
-codeRoles:
-  - slug: extensionCode
-    name: extension code
+entities:
+  # Test code is the one form that is recognised by its place, not its shape:
+  # it is whatever lives in a test folder or is named `*.test.ts`. Declared
+  # first so a test file's own entity — the one a file-level edge speaks with —
+  # is testCode and not whatever happens to be declared inside it.
+  - slug: testCode
+    name: test code
     infer:
-      - kind: { own: { is: { in: [FunctionDeclaration, ArrowFunction, MethodDeclaration] } } }
-      # WHAT it is: either code that talks to the IDE host API, or the APP'S
-      # ENTRY POINT — the functions the adapter calls (`activate`,
-      # `registerCommands`, `registerListeners`, `deactivate`). The entry point
-      # imports no IDE package: it is the contract, and the adapter is one of its
-      # callers. Same entity, same role, two ways to be it.
       - or:
+          - location: { path: { endsWith: ".test.ts" } }
+          - location: { path: { contains: "/test/" } }
+    actions:
+      # A test may touch anything: it is the caller at the edge of the product.
+      declare:
+        where: [{ node: root }]
+      export:
+        where: [{ node: root }]
+      import:
+        where: [{ node: root }]
+      typeImport:
+        where: [{ node: root }]
+      call:
+        where: [{ node: root }]
+      read:
+        where: [{ node: root }]
+      mutate:
+        where: [{ node: root }]
+      assign:
+        where: [{ node: root }]
+    report:
+      description: test code is a check of the product, and a check lives in the test folder
+
+  # A declared shape: an interface, a type alias, or the ambient module
+  # declaration that gives the WebStorm adapter its `webstorm` types.
+  - slug: sharedTypes
+    name: shared type
+    infer:
+      - or:
+          # A declared shape is an interface, a type alias or an enum, wherever it
+          # stands.
+          - kind: { own: { is: { in: [InterfaceDeclaration, TypeAliasDeclaration, EnumDeclaration] } } }
+          # An ambient declaration gives a module a shape the compiler can see.
+          - and:
+              - kind: { own: { is: { equals: VariableDeclaration } } }
+              - location: { path: { endsWith: ".d.ts" } }
+    actions:
+      # A type is named, never run: it declares nothing, calls nothing, reads
+      # nothing. What it may do is be imported — by type only.
+      declare:
+        where: [{ entity: sharedTypes }]
+      export:
+        where: [{ entity: sharedTypes }]
+      typeImport:
+        where: [{ node: root }]
+      assign:
+        where: [{ entity: sharedTypes }]
+    report:
+      description: a declared type belongs in the file the tree names for types
+
+  # The live state of a feature: the store model and the root store. One form,
+  # two sizes — `t.model(...)` for a feature store, the same plus `.create(...)`
+  # for the root.
+  - slug: state
+    name: state
+    infer:
+      - and:
+          - kind: { own: { is: { equals: VariableDeclaration } } }
+          - initializer: { is: { equals: CallExpression } }
+          - or:
+              - initializer: { origin: { equals: "t.model" } }
+              - initializer: { origin: { endsWith: ".actions" } }
+    actions:
+      declare:
+        where: [{ entity: state }]
+      export:
+        where: [{ entity: state }]
+      # The store owns its own state: the actions written into it are its own.
+      assign:
+        where: [{ entity: state }, { entity: action }]
+      mutate:
+        where: [{ entity: state }, { entity: action }, { entity: testCode }]
+      # Everything that runs may read the state; only actions write it.
+      import:
+        where:
+          - { entity: state }
+          - { entity: action }
+          - { entity: orchestrator }
+          - { entity: pureFunction }
+          - { entity: sharedTypes }
+          - { entity: testCode }
+      typeImport:
+        where:
+          - { entity: state }
+          - { entity: action }
+          - { entity: orchestrator }
+          - { entity: pureFunction }
+          - { entity: sharedTypes }
+          - { entity: testCode }
+      call:
+        where:
+          - { entity: action }
+          - { entity: orchestrator }
+          - { entity: pureFunction }
+          - { entity: state }
+          - { entity: testCode }
+      read:
+        where:
+          - { entity: action }
+          - { entity: orchestrator }
+          - { entity: pureFunction }
+          - { entity: state }
+          - { entity: testCode }
+    report:
+      description: state lives in the feature's store.ts, and one store owns one feature's state
+
+  # An action writes into the store: the function takes its own store as the
+  # first parameter and assigns through it. That is the whole definition — where
+  # it may live is the tree's business.
+  - slug: action
+    name: action
+    infer:
+      - and:
+          - kind: { own: { is: { equals: FunctionDeclaration } } }
+          - parameters: { at: { index: 0, typeFile: { endsWith: "/store.ts" } } }
+          - assignments: { length: { gt: 0 } }
+    actions:
+      declare:
+        where: [{ entity: action }]
+      export:
+        where: [{ entity: action }]
+      assign:
+        where: [{ entity: action }]
+      mutate:
+        where: [{ entity: action }]
+      import:
+        where: [{ node: root }]
+      typeImport:
+        where: [{ node: root }]
+      call:
+        where: [{ node: root }]
+      read:
+        where: [{ node: root }]
+    report:
+      description: an action writes into the store, and an action lives one per file in its feature's `actions/` folder
+
+  # A controller runs the feature: it reaches the store through `getRoot()` and
+  # holds no store of its own.
+  - slug: orchestrator
+    name: orchestrator
+    infer:
+      - and:
+          - kind: { own: { is: { equals: FunctionDeclaration } } }
           - file:
               imports:
                 any:
-                  source: { in: [vscode, webstorm] }
-          - location: { path: { equals: "apps/backend/index.ts" } }
-    actions:
-      # Declaring this code is not policed (that is the node's business); who may
-      # publish it is stated below, role by role.
-      declare:
-        where: [{ role: extensionCode }]
-      export:
-        where: [{ role: extensionCode }]
-
-      # The adapter is the outermost layer: it depends on the backend entry
-      # (`apps/backend/index.ts`), and nothing in the product depends on it —
-      # the IDE calls `activate`, we never call the IDE. Extension files may
-      # import each other.
-      import:
-        where: [{ role: extensionCode }, { role: testCode }]
-      call:
-        where: [{ role: extensionCode }, { role: testCode }]
-      # The adapter is what CHANGES the host's own objects — selections,
-      # decorations, the editor it was given. That is the whole job.
-      assign:
-        where: [{ role: extensionCode }]
-    report:
-      description: "An adapter calls the IDE host API, and adapter code lives in the adapter package for that host."
-
-
-  # The root store is not a feature store: it exists once, created at the
-  # extension's entry point, and it holds the per-document controllers. Two
-  # roles, because the rules differ — nothing may ever write into the root.
-  - slug: rootStore
-    name: root store
-    # WHAT it is: the `t.model` that MOUNTS the others. Its own imports name the
-    # feature stores — that is the difference, not the folder it sits in.
-    infer:
-      - kind:
-          own: { is: { equals: VariableDeclaration } }
-          initializer:
-            is: { in: [CallExpression, NewExpression] }
-            origin: { equals: "t.model" }
-      - file:
-          imports:
-            any:
-              resolved: { location: { node: backend-feature-store } }
-    actions:
-      # A store is declared by a store: nothing else declares one, anywhere.
-      declare:
-        where: [{ role: rootStore }]
-      export:
-        where: [{ role: rootStore }, { role: sharedTypes }]
-
-      import:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: testCode }
-      call:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: testCode }
-        scopeAccess:
-          - { scope: function, segments: [getStore] }
-          - { scope: function, segments: [getRoot] }
-          - { scope: function, segments: [getParent] }
-          - { scope: method, segments: [parent, get] }
-      typeImport:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: pureFunction }
-          - { role: sharedTypes }
-          - { role: extensionCode }
-          - { role: testCode }
-      # READING the root store: a controller reads it, an action reads it, and a
-      # view reads it. Nobody else may look at the state — a helper, an adapter or
-      # a type module that reaches the store is reaching state it does not own.
-      read:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: viewModel }
-      # Writing INTO the state that is mounted in the root store is an action's
-      # job: a feature's store is reached the documented way
-      # (`getRoot().config.loadDocumentConfig(…)`), and the write lands in the
-      # root store's tree because that is where the mounted store lives. A test
-      # arranges the state it verifies. A controller and a view never write.
-      mutate:
-        where:
-          - { role: action }
-          - { role: testCode }
-
-  - slug: storeModel
-    name: store model
-    infer:
-      - kind:
-          own: { is: { equals: VariableDeclaration } }
-          initializer:
-            is: { in: [CallExpression, NewExpression] }
-            origin: { equals: "t.model" }
-    actions:
-      # A feature store is declared by a store model: nothing else declares one.
-      declare:
-        where: [{ role: storeModel }]
-      export:
-        where: [{ role: storeModel }, { role: sharedTypes }]
-
-      import:
-        where:
-          - { role: storeModel }
-          # the root store composes the feature stores into one tree
-          - { role: rootStore }
-          - { role: action, same: true }
-          - { role: orchestrator, same: true }
-          - { role: orchestrator }
-          - { role: testCode }
-      # Every actor holds the store from an import: actions walk to it from the
-      # state they were given, a controller calls `getStore()` from the root
-      # store module, the main controller does the same at the top. The chain
-      # roots below are how they reach it — and the picture names them.
-      call:
-        where:
-          - { role: action, same: true }
-          - { role: orchestrator, same: true }
-          - { role: orchestrator }
-          - { role: testCode }
-          # the root store COMPOSES the feature stores: creating them is its job
-          - { role: rootStore }
-        scopeAccess:
-          - { scope: function, segments: [getStore] }
-          - { scope: function, segments: [getRoot] }
-          - { scope: function, segments: [getParent] }
-          - { scope: function, segments: [get] }
-          - { scope: object, segments: [global] }
-          - { scope: object, segments: [self, root] }
-          - { scope: method, segments: [parent, get] }
-      # The store's SHAPE is named by whoever reads the state — that is a type,
-      # not a dependency on the module.
-      typeImport:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: pureFunction }
-          - { role: rootStore }
-          - { role: storeModel }
-          - { role: sharedTypes }
-          - { role: testCode }
-      # Reading a feature store: the same three roles that may read the root
-      # store. A helper or an adapter that reaches into state is doing work that
-      # belongs to an action, a controller or a view.
-      read:
-        where:
-          - { role: action, same: true }
-          - { role: orchestrator }
-          - { role: viewModel }
-      # State is written by the feature's own actions and by nobody else: the
-      # store is handed to them as their `state` argument, so an action may
-      # change it — a controller only reads, and the root store never writes.
-      # A test arranges the state it verifies; that is what a test is.
-      mutate:
-        where:
-          - { role: action, same: true }
-          - { role: testCode }
-
-  - slug: testCode
-    name: test
-    # WHAT it is: a test file. Named by the file, not by the folder it happens to
-    # sit in — a folder is a node's business.
-    infer:
-      - location: { path: { endsWith: ".test.ts" } }
-    actions:
-      # Declarations and exports of this code are not policed: anybody may name it
-      # or publish it. Stated, because a rule nobody wrote allows nobody.
-      declare:
-        where: [{ role: testCode }]
-      export:
-        where: [{ role: testCode }]
-      # A test arranges the values it was given (a fake host, a fake editor).
-      assign:
-        where: [{ role: testCode }]
-
-
-  # A shape an IDE adapter needs for its own host API. It is NOT a shared shape:
-  # it belongs to that adapter, so the backend can never name it (and the graph
-  # stops drawing `actions ← typeImport ← vscode-extension`).
-  - slug: adapterTypes
-    name: adapter type
-    infer:
-      - kind: { own: { is: { in: [InterfaceDeclaration, TypeAliasDeclaration] } } }
-      - location: { path: { endsWith: ".d.ts" } }
-    actions:
-      # Declaring this code is not policed (that is the node's business); who may
-      # publish it is stated below, role by role.
-      declare:
-        where: [{ role: adapterTypes }]
-      export:
-        where: [{ role: adapterTypes }]
-      # WHO MAY NAME THESE SHAPES. Without this the role had no way to be reached:
-      # the shims (`vscode`, `webstorm`, the devtool bridge) are ambient modules
-      # the adapters import, and a type import is checked against the TARGET's
-      # `typeImport` — a rule nobody wrote allowed nobody, so nothing was drawn
-      # and nothing was checked. An adapter type exists to be named by an adapter;
-      # the backend names `Host` (a `sharedTypes` shape) instead.
-      typeImport:
-        where: [{ role: extensionCode }, { role: testCode }]
-
-
-  # A ROLE THAT MUST NOT EXIST. A factory builds behaviour and hands it back as
-  # a value: an object of closures with the state hidden inside. It is the one
-  # shape this codebase has no place for — state belongs to a store, behaviour
-  # to plain functions in the feature that owns them — so the role exists ONLY
-  # so the report can name it and say "delete it", instead of calling it a
-  # `pureFunction` and advising a move to `packages/utils` (which is where a
-  # `create…Controller` was being sent).
-  #
-  # It has no home on purpose: no node declares it, so code that is a factory is
-  # never "allowed here", wherever it lives.
-  - slug: factory
-    name: factory
-    infer:
-      # TWO WAYS TO BE ONE — and they are the same thing: behaviour handed back
-      # as a value.
-      - or:
-          # 1. BUILD the object here: `return { dispose() {…}, refresh: () => … }`.
-          - and:
-              - kind: { own: { is: { in: [ArrowFunction, FunctionDeclaration, FunctionExpression] } } }
-              # …returns an object literal…
-              - returns:
-                  any:
-                    and:
-                      - exprKind: { equals: ObjectLiteralExpression }
-                      # …of more than one member…
-                      - members: { length: { gt: 1 } }
-                      # …and at least one of them is behaviour: a method, or a
-                      # property holding a function. `return { a: 1, b: 2 }` is
-                      # data, not this.
-                      - members:
-                          any:
-                            or:
-                              - is: { equals: MethodDeclaration }
-                              - type: { contains: "=>" }
-          # 2. COMPOSE one: `const controller = createControllerAction(state);
-          #    return controller;` — the value is built elsewhere, and the
-          #    function that hands it over is as much a factory as the one that
-          #    made it.
-          - and:
-              - kind: { own: { is: { in: [ArrowFunction, FunctionDeclaration, FunctionExpression] } } }
-              - name: { startsWith: create }
-              - calls: { any: { action: { startsWith: create } } }
-  - slug: action
-    name: action
-    # WHAT it is: a function that is GIVEN a store and WRITES INTO IT. The FIRST
-    # parameter is the state — that is the contract every action has, the one
-    # `registerActions(self, {…})` binds and the one the feature calls with.
-    #
-    # TOUCHING THE ROOT STORE IS NOT WHAT MAKES CODE AN ACTION. A controller reads
-    # `getRoot()` and asks a store to change (`root.documents.set(…)`,
-    # `root.config.loadDocumentConfig(…)`); the store's OWN action does the
-    # writing, so the controller is orchestrating. Before this, every function
-    # that merely used the root store was called an action and told to move into
-    # `actions/` — including the feature's controllers.
-    infer:
-      - kind: { own: { is: { in: [FunctionDeclaration, ArrowFunction, MethodDeclaration] } } }
-      # The file that OWNS the root store builds it — that is not an action
-      # misplaced outside `actions/`, it is the container doing its job.
-      - not:
-          file: { location: { role: rootStore } }
-      # GIVEN the state: the first parameter's type is declared in a store —
-      # a feature store or the root store, whichever the action works on.
-      - parameters:
-          at:
-            index: 0
-            typeFile:
-              or:
-                - { location: { role: storeModel } }
-                - { location: { role: rootStore } }
-      # …and it CHANGES something: an assignment, a delete, a seal, or a method
-      # that writes. `relation` names WHERE a write lands; a call into a container
-      # the store holds (`self.prettySpans.get(k)?.ranges.add(…)`) writes state
-      # without naming a repo file, so the presence of a write is enough.
-      - assignments: { length: { gt: 0 } }
-
-    actions:
-      # Declaring this code is not policed (that is the node's business); who may
-      # publish it is stated below, role by role.
-      declare:
-        where: [{ role: action }]
-      export:
-        where: [{ role: action }]
-
-      import:
-        # An action is reached through the STORE that owns it, never imported by
-        # the code that calls it:
-        #   `getRoot().<feature>.<action>(…)` — that is the recommended call.
-        # So the only importers are the ones that WIRE the action up:
-        #   • the store that ATTACHES it (`registerActions(self, {…})`);
-        #   • another action of the SAME feature (composition);
-        #   • a test.
-        # An orchestrator is NOT here: a controller sequences work through the
-        # feature's store, so an import of the action next to that call would be
-        # a second way to reach the same code.
-        where:
-          - { role: storeModel, same: true }
-          - { role: action, same: true }
-          - { role: testCode }
-      call:
-        # An action reaches another action through the tree (self.root, getRoot);
-        # a controller reaches it through the feature's store
-        # (`getRoot().<feature>.<action>()`); a test reaches whatever it verifies.
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: testCode }
-        scopeAccess:
-          - { scope: object, segments: [self, root] }
-          - { scope: function, segments: [getRoot] }
-          - { scope: function, segments: [getParent] }
-      mutate:
-        where: [{ role: action }]
-      # …and the same write, seen from inside: an action is GIVEN the state, so
-      # writing into it is its job. It never invents a value of its own.
-      assign:
-        where: [{ role: action }]
-    # The REASON half of the one "belongs elsewhere" sentence (report/asks.js):
-    # a clause, never a sentence with its own subject — the frame names the code
-    # and the place, every role just says why.
-    report:
-      description: "An action writes into the store, and an action lives one per file in its feature's `actions/` folder."
-
-  - slug: orchestrator
-    name: orchestrator
-    # WHAT it is: a function that SEQUENCES several calls and mutates nothing it
-    # was handed. Also structure, so a controller written in the wrong file is
-    # reported instead of silently becoming the default.
-    infer:
-      - kind: { own: { is: { in: [FunctionDeclaration, ArrowFunction, MethodDeclaration] } } }
-      # Writes nothing DIRECTLY (`state.x = …`, `delete state.x`). Asking a store
-      # to change (`root.documents.set(…)`) is delegation — that write belongs to
-      # the store's own action, and a controller is exactly the code that puts
-      # such asks in order.
-      - assignments:
-          none:
-            via: { in: [assign, delete, freeze, seal] }
-            relation: { isSet: true }
-      # a controller SEQUENCES work. It may hand back nothing, or hand back what it
-      # just made — `registerCommands(): Disposable[]` returns the array of the
-      # commands it registered, and that is still a controller, not a helper: a
-      # helper COMPUTES a value, a controller COLLECTS the results of its calls.
-      - or:
-          # A controller sequences work and hands nothing back …
-          - returns: { none: { exprKind: { isSet: true } } }
-          # …or it REGISTERS code with the host: `host.registerCommand(id, …)`
-          # means the IDE now calls into this app, which is a controller's job —
-          # wherever the function happens to live. No folder involved.
-          - calls: { any: { action: { equals: registerCommand } } }
-          # …or it registers HOST LISTENERS and collects them: `host.onDid…(…)`
-          # returns a disposable, and `registerListeners` hands them all back. An
-          # adapter that merely wraps host events builds an object of callbacks
-          # instead — same calls, different job — so the collection is required.
-          - and:
-              - calls: { any: { action: { startsWith: "onDid" } } }
-              - returns: { any: { exprKind: { equals: ArrayLiteralExpression } } }
-      # SEQUENCES work: two or more calls, or one call INTO behaviour that is
-      # itself an action/controller (`focusActiveEditor` → `repaintDocument`). A
-      # controller is the place a feature's steps are put in order, and a thin
-      # host-listener wrapper is one of those steps.
-      - or:
+                  source: { endsWith: "store" }
+          - not:
+              parameters: { at: { index: 0, typeFile: { endsWith: "/store.ts" } } }
+          # A controller RUNS the feature: a reader that only hands the store
+          # back (`getRoot`) is a plain function, not a controller.
           - calls: { length: { gte: 2 } }
-          - calls: { any: { targetRole: { in: [action, orchestrator] } } }
     actions:
-      # Declaring this code is not policed (that is the node's business); who may
-      # publish it is stated below, role by role.
       declare:
-        where: [{ role: orchestrator }]
+        where: [{ entity: orchestrator }]
       export:
-        where: [{ role: orchestrator }]
-
-      # Only the main controller wires a feature controller in; nothing else
-      # imports one. The root store may HOLD a controller instance (a `t.custom`
-      # value it was handed), but it never imports the module or calls into it.
+        where: [{ entity: orchestrator }]
+      assign:
+        where: [{ entity: orchestrator }]
+      mutate:
+        where: [{ entity: orchestrator }]
       import:
-        where:
-          # The IDE adapter imports the app's entry point — the outermost layer
-          # depends on the app, never the other way round.
-          - { role: orchestrator, via: import }
-          - { role: extensionCode }
-          - { role: testCode }
-      call:
-        # The root controller sequences a feature controller, and the IDE adapter
-        # invokes one AS A COMMAND — reached without an import, through
-        # `host.registerCommand(id, …)`. The mechanism is declared here, so the
-        # picture and the findings can name HOW the IDE gets in.
-        where: [{ role: orchestrator, via: import }, { role: extensionCode }, { role: testCode }]
-        scopeAccess:
-          - { scope: method, segments: [registerCommand] }
-    report:
-      description: "A controller runs other code but returns nothing and writes nothing, and a controller is its feature's main controller."
-
-  # The READ side of the state. A view takes the store, reads what it needs and
-  # hands the value back — it changes nothing, so it is not an action, and it
-  # returns a value, so it is not a controller. Reading a store is the ONE
-  # permission this role exists for: three roles may look at the state
-  # (`action`, `orchestrator`, `viewModel`), and nothing else may.
-  - slug: viewModel
-    name: view
-    infer:
-      - kind: { own: { is: { in: [FunctionDeclaration, ArrowFunction, MethodDeclaration] } } }
-      # Writes into nothing that is not its own: `relation` is null only for a
-      # piece's private local, so a write that reaches somebody else's state makes
-      # it an action, not a view.
-      - assignments: { none: { relation: { isSet: true } } }
-      - returns: { any: { exprKind: { isSet: true } } }
-      # A NAME people call it by — an inner callback is never a view.
-      - name: { isSet: true }
-      # ONE call, and that call IS the store accessor: `getRoot().settings`.
-      - calls: { length: { lte: 1 } }
-      - calls:
-          any:
-            module:
-              or:
-                - location: { node: backend-root-store }
-                - location: { node: backend-feature-store }
-    actions:
-      import:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: viewModel }
-          # A store FILE is the model, the shapes beside it and the views over
-          # it, so its module scope carries `pureFunction`/`sharedTypes` too —
-          # and the root store composes the feature stores, which is the whole
-          # reason it exists.
-          - { role: storeModel }
-          - { role: rootStore }
-          - { role: pureFunction }
-          - { role: testCode }
-      call:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: viewModel }
-          - { role: storeModel }
-          - { role: testCode }
-      read:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: viewModel }
-          - { role: extensionCode }
-          - { role: testCode }
-      declare:
-        where: [{ role: viewModel }]
-      export:
-        where: [{ role: viewModel }]
-
+        where: [{ node: root }]
       typeImport:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: viewModel }
-          - { role: pureFunction }
-          - { role: sharedTypes }
-          - { role: testCode }
-    report:
-      description: "A view reads a store and returns what it read, and a view is declared next to the state it reads."
-
-  # A CONSTANT of a module: a `const` declared at the top level. Not a helper and
-  # not state — a name for a value the whole module reads.
-  - slug: constants
-    name: constant
-    infer:
-      - kind: { own: { is: { equals: VariableDeclaration } } }
-      # module scope, and a binding the language will not let change
-      - location: { piece: { isNull: true } }
-      - mutable: { equals: false }
-      # A CONSTANT is a name for a LITERAL value: string, number, boolean, null.
-      # Anything else is what its initializer is — a function is a function, an
-      # object of functions is a class-shaped bundle. Listing only the shapes that
-      # are NOT constants let an object literal through, and the logging namespace
-      # (`const log = { info, warn, error }`) was ordered into `constants.ts`.
-      - kind:
-          initializer:
-            is: { in: [StringLiteral, NumericLiteral, TrueKeyword, FalseKeyword, NullKeyword, NoSubstitutionTemplateLiteral] }
-    actions:
-      import:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: pureFunction }
-          - { role: viewModel }
-          - { role: extensionCode }
-          - { role: testCode }
+        where: [{ node: root }]
+      call:
+        where: [{ node: root }]
       read:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: pureFunction }
-          - { role: viewModel }
-          - { role: extensionCode }
-          - { role: testCode }
-      declare:
-        where: [{ role: constants }]
-      export:
-        where: [{ role: constants }]
-
-  - slug: sharedTypes
-    name: type
-    # WHAT it is: a declared shape. It does not matter where it is written — if
-    # it is not in one of its homes, the finding says where it belongs.
-    infer:
-      - kind: { own: { is: { in: [InterfaceDeclaration, TypeAliasDeclaration] } } }
-    actions:
-      # Declaring this code is not policed (that is the node's business); who may
-      # publish it is stated below, role by role.
-      declare:
-        where: [{ role: sharedTypes }]
-      export:
-        where: [{ role: sharedTypes }]
-
-      # Types are taken through `import type` — a structural coupling, not a
-      # runtime dependency (that is why it is its own relation). Taken by every
-      # layer that needs the shape; never a value import.
-      typeImport:
-        where:
-          - { role: sharedTypes }
-          - { role: storeModel }
-          - { role: rootStore }
-          - { role: action }
-          - { role: orchestrator }
-          # a shared helper describes its inputs and outputs like anybody else
-          - { role: pureFunction }
-          - { role: extensionCode }
-          - { role: testCode }
+        where: [{ node: root }]
     report:
-      description: "A declared type belongs in a file the tree names for types."
+      description: a controller is its feature's main controller, and it runs other code without owning state
 
-  # Glue of the two IDE packages: thin adapters over the host API, so their
-  # functions are neither shared helpers nor a store — they are the extension
-  # itself. Recognised by WHAT they depend on (the host API), never by where the
-  # file sits: a host-touching helper in `packages/utils` is still glue and is
-  # reported as misplaced.
+  # A plain, declared function that returns a value and writes nothing.
   - slug: pureFunction
     name: pure function
-    # WHAT it is: a function that writes into nothing it was handed. Also
-    # structure, not location — a helper that mutates its argument is an action,
-    # and is reported as misplaced rather than passing as a helper.
-    # A function is a helper when it COMPUTES: it returns a value and writes into
-    # nothing. "Does not mutate its parameters" alone is not enough — that is true
-    # of almost every function, entry points included, and it swallowed them.
     infer:
-      - kind: { own: { is: { in: [FunctionDeclaration, ArrowFunction, MethodDeclaration] } } }
-      # A function is what it is IN THE TREE, not only by its own kind: a value of
-      # an object-literal property (`fromSnapshot: (s) => s` inside `t.custom({…})`)
-      # is a field of that description, and cannot be moved anywhere on its own.
-      - kind:
-          parent: { is: { notIn: [PropertyAssignment] } }
-      # Writes into nothing that is not its own: `relation` is null only for a
-      # piece's private local, so a write that reaches somebody else's state makes
-      # it an action, not a helper.
-      - assignments: { none: { relation: { isSet: true } } }
-      - returns: { any: { exprKind: { isSet: true } } }
-      # …and it computes a VALUE. A function that hands back an object of
-      # closures (`createGrammarLocator()`, a dep-injection factory) is a service,
-      # not a helper: its home is the feature that owns it, not `packages/utils`.
-      - returns:
-          none:
-            and:
-              - exprKind: { equals: ObjectLiteralExpression }
-              - members: { length: { gt: 0 } }
-              - members: { every: { type: { contains: "=>" } } }
-      # …and it touches no store. A helper that reads the root store depends on
-      # the app, so it is not a shared helper and cannot move to `packages/utils`
-      # — that was the contradiction behind every "blocked" move of
-      # `config/language-entry.ts`.
-      - calls:
-          none:
-            module: { location: { node: backend-root-store } }
+      - or:
+          # A function that is not an action and not a controller is a plain
+          # function: what it may touch is stated below, not what it is made of.
+          - kind:
+              own:
+                is:
+                  in:
+                    - FunctionDeclaration
+                    - MethodDeclaration
+                    - ArrowFunction
+                    - FunctionExpression
+                    - GetAccessor
+                    - SetAccessor
     actions:
-      # Declaring this code is not policed (that is the node's business); who may
-      # publish it is stated below, role by role.
       declare:
-        where: [{ role: pureFunction }]
+        where: [{ entity: pureFunction }]
       export:
-        where: [{ role: pureFunction }]
-
-      # A helper is imported and called by behaviour — and by OTHER helpers: a
-      # shared package is built out of them, so `utils/range.ts` calling
-      # `utils/decorations.ts` is the normal case, not a violation. A store does
-      # not call helpers: state is data.
+        where: [{ entity: pureFunction }]
+      assign:
+        where: [{ entity: pureFunction }]
+      mutate:
+        where: [{ entity: pureFunction }]
       import:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: pureFunction }
-          - { role: extensionCode }
-          - { role: viewModel }
-          - { role: storeModel }
-          - { role: rootStore }
-          - { role: testCode }
-      call:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: pureFunction }
-          - { role: extensionCode }
-          - { role: testCode }
-        # Anyone may call a helper — WITH DATA. A store handed to a helper leaves
-        # the feature that owns it: no action of that feature can see it change
-        # any more, and `packages/utils` is the one place it can never belong.
-        except:
-          - edge:
-              with:
-                any:
-                  or:
-                    - type: { location: { role: storeModel } }
-                    - type: { location: { role: rootStore } }
+        where: [{ node: root }]
       typeImport:
-        where:
-          - { role: action }
-          - { role: orchestrator }
-          - { role: pureFunction }
-          - { role: sharedTypes }
-          - { role: extensionCode }
-          - { role: testCode }
+        where: [{ node: root }]
+      call:
+        where: [{ node: root }]
+      read:
+        where: [{ node: root }]
+    report:
+      description: a plain function belongs in a package, where its caller can import it
+
+  # A value fixed at module scope: a threshold, a timeout, a template. It never
+  # changes after the module is read.
+  - slug: constant
+    name: constant
+    infer:
+      - and:
+          - kind: { own: { is: { equals: VariableDeclaration } } }
+          - location: { piece: { isNull: true } }
+          - mutable: { equals: false }
+          - initializer: { is: { notIn: [ArrowFunction, FunctionExpression] } }
+    actions:
+      declare:
+        where: [{ entity: constant }]
+      export:
+        where: [{ entity: constant }]
+      assign:
+        where: [{ entity: constant }]
+      mutate:
+        where: [{ entity: constant }]
+      import:
+        where: [{ node: root }]
+      typeImport:
+        where: [{ node: root }]
+      call:
+        where: [{ node: root }]
+      read:
+        where: [{ node: root }]
+    report:
+      description: a constant is a fixed value, and a fixed value sits with the code that reads it
 
 # ── nodes ────────────────────────────────────────────────────────────────────
+#
+# Every folder that exists is here, and its children are the files it really
+# holds: a name that is not in a list is a stranger, and a stranger is a
+# finding. A node with neither `children` nor `entity` closes nothing — it is
+# pass-through (data, images, shell scripts), and nothing may be declared there.
 
 nodes:
-
   - slug: root
-    name: .
+    name: "."
+    # A fixed value may sit anywhere it is read; that is the only form whose
+    # home is the whole repo.
+    entity: [constant]
     children:
       - apps
+      - packages
       - examples
       - img
-      - packages
+      - reports
       - scripts
-      - .claude
-      - .idea
-      - .turbo
-      - .vscode
-      - .gitignore
-      - architecture.md
-      - architecture.yaml
+      - ARCHITECTURE.md
       - CHANGELOG.md
-      - eslint.config.mjs
       - LICENSE
+      - README.md
+      - architecture.yaml
+      - e2e-out.json
+      - eslint.config.mjs
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
-      - read.md
-      - README.md
+      - prettier.config.mjs
       - tsconfig.json
       - turbo.json
+      - .gitignore
+      - .prettierignore
+      - .claude
+      - .turbo
+      - .vscode
+
+  - slug: examples
+    name: examples
+    parent: root
+
+  - slug: img
+    name: img
+    parent: root
+
+  - slug: reports
+    name: reports
+    parent: root
+
+  - slug: scripts
+    name: scripts
+    parent: root
+
+  # ── apps ───────────────────────────────────────────────────────────────────
 
   - slug: apps
     name: apps
     parent: root
     children: [backend]
 
+  - slug: backend
+    name: backend
+    parent: apps
+    children:
+      - index.ts
+      - store.ts
+      - constants.ts
+      - dev-state.ts
+      - config
+      - settings
+      - document
+      - decorations
+      - grammar
+      - test
+      - scripts
+      - package.json
+      - tsconfig.json
+
+  # The entry point: the contract the adapters call.
+  - slug: backend-entry
+    name: index.ts
+    parent: backend
+    entity: [orchestrator, pureFunction, constant]
+
+  # The root store: the one store every feature is composed into.
+  - slug: backend-root-store
+    name: store.ts
+    parent: backend
+    entity: [state, sharedTypes, pureFunction, constant]
+
+  # The backend's fixed values.
+  - slug: backend-constants
+    name: constants.ts
+    parent: backend
+    entity: [constant]
+
+  # The state readers behind the dev server: they read the store and return it.
+  - slug: backend-dev-state
+    name: dev-state.ts
+    parent: backend
+    entity: [orchestrator, pureFunction, sharedTypes, constant]
+
+  # Tests and their fixtures: one place, one entity.
+  - slug: backend-test
+    name: test
+    parent: backend
+    entity: [testCode]
+
+  - slug: backend-scripts
+    name: scripts
+    parent: backend
+
+  # A feature: a folder that owns its state (store.ts is required), its actions,
+  # its controller and its declared types.
+  - slug: backend-feature
+    name: "{kebab-case}"
+    parent: backend
+    children:
+      - store.ts
+      - type.ts
+      - controller.ts
+      - actions
+
+  - slug: backend-feature-store
+    name: store.ts
+    parent: backend-feature
+    entity: [state, sharedTypes, pureFunction, constant]
+    required: true
+
+  - slug: backend-feature-type
+    name: type.ts
+    parent: backend-feature
+    entity: [sharedTypes, constant]
+
+  - slug: backend-feature-controller
+    name: controller.ts
+    parent: backend-feature
+    entity: [orchestrator, pureFunction, constant]
+
+  - slug: backend-feature-actions
+    name: actions
+    parent: backend-feature
+    entity: [action, constant, pureFunction]
+
+  # ── packages ───────────────────────────────────────────────────────────────
+
   - slug: packages
     name: packages
     parent: root
-    children: [vscode-extension, webstorm-extension, eslint, tsconfig, utils, types]
-
-  - slug: vscode-ext
-    name: vscode-extension
-    parent: packages
     children:
-      # a `.d.ts` is a shape this adapter needs — it stays here
-      - { name: "*.d.ts", role: adapterTypes }
-      # every other file is the adapter itself
-      - { name: "{kebab-case}.ts", role: extensionCode }
-      - package.json
-      - tsconfig.json
+      - utils
+      - types
+      - vscode-extension
+      - webstorm-extension
+      - eslint
+      - tsconfig
 
-  - slug: webstorm-ext
-    name: webstorm-extension
-    parent: packages
-    children:
-      # a `.d.ts` is a shape this adapter needs — it stays here
-      - { name: "*.d.ts", role: adapterTypes }
-      # every other file is the adapter itself
-      - { name: "{kebab-case}.ts", role: extensionCode }
-      - package.json
-      - tsconfig.json
-
+  # The shared utilities: plain functions and the values they read.
   - slug: packages-utils
     name: utils
-    role: pureFunction
     parent: packages
-    children:
-      - "{kebab-case}.ts"
-      # a test file is not the folder's kind of code — its pattern says what it is
-      - { name: "*.test.ts", role: testCode }
+    entity: [pureFunction, sharedTypes, constant]
+    children: ["{kebab-case}.ts", package.json, tsconfig.json]
 
+  # The shared types: declared shapes and nothing that runs.
   - slug: packages-types
     name: types
-    # Everything here is a type home — and a node that names nothing names nothing
-    # it may hold, so the files it may hold are named: the rules and the package
-    # metadata that every package has.
-    role: sharedTypes
     parent: packages
-    children:
-      - { name: "{kebab-case}.ts", role: sharedTypes }
-      - package.json
-      - tsconfig.json
+    entity: [sharedTypes]
+    children: ["{kebab-case}.ts", package.json, tsconfig.json]
 
+  # The VS Code adapter: functions, the shapes they declare, and fixed values.
+  - slug: packages-vscode
+    name: vscode-extension
+    parent: packages
+    entity: [pureFunction, sharedTypes, constant, orchestrator]
+    children: ["{kebab-case}.ts", "*.js", "*.cjs", package.json, tsconfig.json]
+
+  # The WebStorm adapter: the twin of the VS Code one, plus the ambient
+  # `webstorm` module it compiles against.
+  - slug: packages-webstorm
+    name: webstorm-extension
+    parent: packages
+    entity: [pureFunction, sharedTypes, constant, orchestrator]
+    children: ["{kebab-case}.ts", "*.d.ts", "*.js", "*.cjs", package.json, tsconfig.json]
+
+  # A throwaway folder for the build tooling: JavaScript only, no entities.
   - slug: packages-eslint
     name: eslint
     parent: packages
@@ -737,768 +466,288 @@ nodes:
     parent: packages
     children: ["{kebab-case}.json", package.json]
 
-  - slug: examples
-    name: examples
-    parent: root
+# ── rules ────────────────────────────────────────────────────────────────────
+#
+# What an entity and a place cannot say: laws about the shape of a function, the
+# way a name is imported, and the size of a file. Each rule names the fact it
+# forbids — a match is a violation.
 
-  # ── backend ────────────────────────────────────────────────────────────────
+rules:
+  # State that no store owns: a module-scope `let`/`var` is state that survives
+  # every call and belongs to nobody.
+  - id: no-hidden-store
+    ignore: [{ node: backend-test }]
+    infer:
+      - mutable: { equals: true }
+        kind:
+          ancestors:
+            none:
+              is:
+                in:
+                  - FunctionDeclaration
+                  - MethodDeclaration
+                  - ArrowFunction
+                  - FunctionExpression
+                  - Constructor
+                  - GetAccessor
+                  - SetAccessor
+                  - Block
+                  - CaseClause
+                  - ModuleBlock
+                  - ForStatement
+                  - ForOfStatement
+                  - ForInStatement
+                  - WhileStatement
+                  - DoStatement
+                  - ClassDeclaration
+                  - ClassExpression
+    report:
+      code: rewrite
+      description: "`{what}` is module-scope state that no store owns."
+      fix:
+        message: Make it a `const`, or move the changing value into the store that owns it.
 
-  - slug: backend
-    name: backend
-    parent: apps
-    children:
-      # EVERY child that is a declared entity is named BY NODE, so its roles come
-      # from that node. A bare `- store.ts` said only "this name is taken": it
-      # declared no role, and nothing downstream could say what belongs there.
-      - node: backend-main-controller
-      - node: backend-host
-      - node: backend-root-store
-      # The module's declared constants: a file, not an entity — one role, named
-      # inline, instead of owning a node of its own.
-      - { name: constants.ts, role: constants }
-      - node: backend-commands
-      - node: backend-config
-      - node: backend-test
-      # The legacy helpers folder. Named here so the `{kebab-case}` feature
-      # pattern can no longer claim it (a folder declared BY NAME is not a
-      # feature) — otherwise every file in it looked like a misplaced feature
-      # file and the report offered `apps/backend/utils/type.ts` as a home.
-      - node: backend-feature
-      # The legacy helpers folder: named so the feature pattern cannot claim it.
-      # It has no node of its own — that is exactly what "legacy" means here.
-      - utils
-      - package.json
-      - tsconfig.json
-
-  - slug: backend-host
-    name: types.ts
-    # The host contract is a declared shape, and this file IS that shape — so the
-    # file is a type home, not a misplaced one. It also holds the thin adapters
-    # over IDE values (`rangeFrom`, `positionIsEqual`, …): those are pure
-    # functions, they write nothing, and the app calls them — without that role
-    # declared here, every such call was "nothing in the architecture allows it".
-    #
-    # NOT `adapterTypes`: that role is code in a `.d.ts` shim (see its `infer`),
-    # so it could never be occupied here — declaring it made the picture show a
-    # home the role cannot live in. `Host` itself is a shape the whole app uses,
-    # which is what `sharedTypes` means.
-    role: [sharedTypes, pureFunction]
-    parent: backend
-
-  - slug: backend-root-store
-    name: store.ts
-    # ONE FILE, SEVERAL ROLES: the store itself, the accessors that hand it out,
-    # the shapes it is described by, and the read-only views declared next to it.
-    role: [rootStore, pureFunction, sharedTypes, viewModel]
-    parent: backend
-
-  # The same entity as a feature's controller, in the second place it may live:
-  # the root one, next to the root store.
-  #
-  # It is ALSO extension code: this file is the app's ENTRY POINT — `activate`,
-  # `registerCommands`, `registerListeners`, `deactivate` are the contract the
-  # IDE adapter (`packages/vscode-extension`) calls. That is one entity, not a
-  # controller that happens to sit here, so the role is declared as well.
-  - slug: backend-main-controller
-    name: index.ts
-    role: [extensionCode, orchestrator, pureFunction]
-    parent: backend
-
-  - slug: backend-commands
-    name: commands
-    # A command is an entry point: the IDE calls it, and it sequences actions.
-    role: orchestrator
-    parent: backend
-    # ONE FILE, TWO ROLES: a command is the entry point of its own behaviour and
-    # also writes the store, so it is an orchestrator AND an action. Declaring the
-    # whole folder `orchestrator` made every command look misplaced and pushed the
-    # action half into a feature's `actions/` folder — which no command owns.
-    children:
-      - name: "{kebab-case}.ts"
-        role: [orchestrator, action]
-
-  - slug: backend-config
-    name: config
-    parent: backend
-    children:
-      # The config's own shapes. Named `type.ts` like every other type home: a
-      # file full of declarations must not be called `api` — the name says
-      # "surface", and nothing in this folder may be a second surface.
-      - name: type.ts
-        role: sharedTypes
-      # A config file is a VIEW of the store (getters) — and an action, if it
-      # writes into it: a file is not a role, so it may hold both.
-      - name: "{kebab-case}.ts"
-        role: viewModel
-      - { name: "*.test.ts", role: testCode }
-
-  - slug: backend-feature
-    name: "{kebab-case}"
-    parent: backend
-    children:
-      # Every child that is a declared entity is named BY NODE: its name and its
-      # roles come from that node. A bare `- controller.ts` declared nothing, so
-      # every piece in `document/controller.ts` was "code nothing describes".
-      - node: backend-feature-store
-        required: true
-        report:
-          description: "`{folder}` is not a feature: a `{kebab-case}` folder under `backend` is a feature, and a feature owns its state in `{folder}/store.ts` — that file is missing. Nothing in this folder has a declared home, so it is outside the architecture."
-          fix:
-            message: "Create `{folder}/store.ts` (node `backend-feature-store`) with the feature's store model, then `{folder}/actions/` (node `backend-feature-actions`) and `{folder}/controller.ts` (node `backend-feature-controller`) — those three files are what make this folder the feature its name declares."
-      - node: backend-feature-actions
-        required: true
-        report:
-          description: "`{folder}` is not a feature: a feature keeps its behavior in `{folder}/actions/` and reaches it through `{folder}/controller.ts`; the `actions/` folder is missing."
-          fix:
-            message: "Create `{folder}/actions/` (node `backend-feature-actions`) and move every behavior file of `{folder}` into it, one action per file — a feature's logic lives in its actions, never next to its store."
-      - node: backend-feature-controller
-      - node: backend-feature-type
-      - { name: "*.test.ts", role: testCode }
-
-  - slug: backend-feature-store
-    name: store.ts
-    # the feature's store, its shapes, and the views declared beside it
-    role: [storeModel, sharedTypes, viewModel]
-    parent: backend-feature
-
-  - slug: backend-feature-type
-    name: type.ts
-    role: sharedTypes
-    parent: backend-feature
-
-  - slug: backend-feature-controller
-    name: controller.ts
-    role: orchestrator
-    parent: backend-feature
-
-  - slug: backend-feature-actions
-    name: actions
-    role: action
-    parent: backend-feature
-    children: ["{kebab-case}.ts"]
-
-  # ── test ───────────────────────────────────────────────────────────────────
-
-  - slug: backend-test
-    name: test
-    parent: backend
-    role: testCode
-    children: ["{kebab-case}.test.ts", synthetic-ts-grammar.ts]
-
-invariants:
-  # ── NO FACTORIES ────────────────────────────────────────────────────────────
-  # A factory is not "somewhere else", it is nothing that may exist: it binds
-  # state and behaviour into one value and hides both. The role `factory` names
-  # the shape (see codeRoles), and this rule says what to do with it — delete it,
-  # everywhere, whether or not its folder could host such code.
+  # A factory: a function whose job is to build an object of functions, or a
+  # `create*` that only forwards to another `create*`. Both hide a plain
+  # function behind one more call.
   - id: no-factories
-    infer:
-      - role: { equals: factory }
-        report:
-          # `ask: remove` — the repair CARRIES its kind, so the picture draws a
-          # deletion instead of guessing from the sentence.
-          code: remove
-          description: "`{what}` is a factory: it builds behaviour and hands it back as a value, with the state it closes over invisible from the outside. Nothing in this architecture is allowed to exist in that shape."
-          fix:
-            message: "Delete it. Do not move it and do not rename it: unfold it into plain functions of the feature that owns the state — the operations become `{kebab-case}/controller.ts` (or the feature's `actions/`), and the state it closed over is the store the app already holds. A controller is a FILE, not an object a call returns, and a helper is a function, not a bundle of them."
-
-  # ── ONE STORE ───────────────────────────────────────────────────────────────
-  # A store is THE place state lives. Everything below is the same sentence from
-  # another side, so it is one rule with one name: a second copy of the state, a
-  # plain object mutated instead of the store, a global that outlives every
-  # feature, or a value the store hands to mobx untouched — each of them makes the
-  # store stop being the single source of truth.
-  # ── THE STORE FILE IS THE STORE, NOT A SHELF OF SHAPES ───────────────────
-  # ONE declaration may live in a store file: the store itself. An `interface`
-  # or a `type` declared next to it names something else — a controller, a
-  # handle, an options bag — and every one of them makes the store file the
-  # place other files import their shapes FROM, so the store leaks its
-  # neighbours' types and stops being just the state.
-  - id: store-file-holds-one-declaration
-    where: [{ role: storeModel }]
-    infer:
-      # A type declared here that is NOT this store's own type (`…Store`,
-      # `…StoreModel`). One finding per type, so the reader sees each name.
-      - kind: { own: { is: { in: [InterfaceDeclaration, TypeAliasDeclaration] } } }
-        name:
-          and:
-            - { not: { endsWith: "Store" } }
-            - { not: { endsWith: "StoreModel" } }
-        report:
-          code: move
-          description: "`{what}` is a type declared in the store file, and it is not this store's type: the store is the feature's STATE, and a shape declared here is read from the store instead of from the feature's type file — the store file becomes a shelf."
-          fix:
-            message: "Move `{what}` to `{destination}`. A store file declares ONE thing — the store of THIS file — and every shape around it (a controller, a handle, an options bag, a debounce state) belongs to the feature's type file, where the code that needs it already looks."
-            location: [{ node: backend-feature-type }, { role: sharedTypes }]
-
-  - id: store-is-the-only-state
+    where: [{ node: apps }, { node: packages }]
+    # The host adapters ARE an object of functions — the `Ide` contract is one,
+    # and mirroring it is the adapter's job. The entry point returns the same
+    # contract (`mdPrettify`) to the host, so it is the same exception. Tests
+    # build fakes of those contracts on purpose.
     ignore:
-      - node: backend-test
+      - "packages/*-extension/ide-adapter.ts"
+      - "apps/backend/index.ts"
+      - { node: backend-test }
     infer:
-      # 1. Somebody mutates a plain object handed in by the caller: that state
-      #    exists outside the store, and no store can see it change.
-      - assignments:
-          any: { param: { equals: true } }
-        role: { not: "action" }
-        report:
-          # The destination the sentence names, as data: the store of the feature
-          # this file belongs to. `{dir}` is the file's folder, filled by the engine.
-          # The destination is the TREE's answer: the place a `storeModel` of
-          # this file lives. The rule names the role, never a folder.
-          # …and at the root store when this file IS the root store (`store.ts` of
-          # `backend`): the first role the tree can answer for wins.
-          code: move
-          description: "`{what}` writes into `{assignments}`, a plain object handed in by the caller — so this state lives outside the store."
-          fix:
-            message: "Declare those fields in `{destination}` and turn `{what}` into an action: it takes `state` and mutates the store instead of a plain object."
-            location: [{ role: storeModel }, { role: rootStore }]
-      # 2. A SECOND copy of an existing store model: the app already holds one,
-      #    and this call builds another with its own state.
-      - candidates:
-          any:
-            kind: { own: { is: { in: [FunctionDeclaration, ArrowFunction, MethodDeclaration] } } }
-            calls:
-              any:
-                action: { equals: create }
-                module: { matches: "apps/backend/{kebab-case}/store.ts" }
-        report:
-          # The destination is the TREE's answer: the place a `storeModel` of
-          # this file lives. The rule names the role, never a folder.
-          # …and at the root store when this file IS the root store (`store.ts` of
-          # `backend`): the first role the tree can answer for wins.
-          code: move
-          description: "`{what}` calls `…Model.create(…)` on a store model, so a SECOND copy of that state is created here — the one the app already holds is bypassed."
-          fix:
-            message: "Compose the model into `{destination}` and take the instance from there (`getStore(…)` / the root store), instead of creating another one."
-            location: [{ role: storeModel }, { role: rootStore }]
-      # 3. A FACTORY for a store: the same model can be built twice, which is a
-      #    second source of truth by construction.
-      - candidates:
-          any:
-            name: { matches: "create*Store" }
-        report:
-          code: remove
-          description: "`{what}` is a store factory. A store is declared exactly once, in place, as a `t.model` (the `storeModel` role); a factory can create it twice, and a second creation is a second source of truth."
-          fix:
-            message: "Delete the factory: the store's `t.model` is declared in its feature's `store.ts`, and the root store composes it. Reaching a store from elsewhere goes through the tree (`getRoot`/`getParent`), never through a creator."
-      # 4. Module-level state: a `let`/`var` at load, or a container created once
-      #    and shared by everyone. Both outlive every feature and are reachable
-      #    from anywhere — the definition of a global.
-      - candidates:
-          any:
-            # No enclosing piece = module scope: the code is not inside a function.
-            location: { piece: { isNull: true } }
-            kind: { own: { is: { equals: VariableDeclaration } } }
-            # A binding the language allows to be reassigned (`let`/`var`).
-            mutable: { equals: true }
-        report:
-          # The destination is the TREE's answer: the place a `storeModel` of
-          # this file lives. The rule names the role, never a folder.
-          # …and at the root store when this file IS the root store (`store.ts` of
-          # `backend`): the first role the tree can answer for wins.
-          code: move
-          description: "This file has module-level `let`/`var` state. Mutable state created at load is a global: it is reachable from anywhere and outlives any feature."
-          fix:
-            message: "Move it into `{destination}` and have the module read it from there."
-            location: [{ role: storeModel }, { role: rootStore }]
-      - candidates:
-          any:
-            # A module-level CONTAINER (`Map<…>`, `X[]`, a factory call). The
-            # store model itself is excluded: it IS the one value the tree is built on.
-            location: { piece: { isNull: true } }
-            kind:
-              own: { is: { equals: VariableDeclaration } }
-              initializer:
-                is: { in: [CallExpression, NewExpression] }
-            type:
+      - and:
+          - kind: { own: { is: { in: [FunctionDeclaration, MethodDeclaration, ArrowFunction, FunctionExpression] } } }
+          - name: { isSet: true }
+          # A method of an object literal is part of a value someone else built;
+          # a factory is a free function.
+          - not:
               or:
-                - { matches: "*<*" }
-                - { matches: "*[]" }
-            role:
-              not: { equals: storeModel }
-        report:
-          # The destination is the TREE's answer: the place a `storeModel` of
-          # this file lives. The rule names the role, never a folder.
-          # …and at the root store when this file IS the root store (`store.ts` of
-          # `backend`): the first role the tree can answer for wins.
-          code: move
-          description: "This file creates a container at module level. A value created once at load and shared by everyone is a global: it is reachable from anywhere and outlives any feature."
-          fix:
-            message: "Move it into `{destination}` and have the module read it from there."
-            location: [{ role: storeModel }, { role: rootStore }]
-      # 5. The store holds a LIVE OBJECT: `t.custom(…)` that is passed through
-      #    untouched keeps its own mutable state, and mobx never sees it change.
-      - kind:
-          own: { is: { equals: VariableDeclaration } }
-          initializer:
-            origin: { equals: t.custom }
-        where: [{ node: backend-root-store }, { node: backend-feature-store }]
-        report:
-          code: move
-          description: "`{what}` is a live object handed to the store untouched (`t.custom`) — it keeps its own mutable state, and nothing in the store can see it."
-          fix:
-            message: "Store the model that OWNS that state (`t.model`) and read the live object from it, or keep the object out of the model in `volatile`."
-
-  - id: no-classes
-    ignore:
-      - node: backend-test
-    infer:
-      # A class is state and behaviour bound into one thing — and the language has
-      # two spellings of it. Both are asked with facts that already exist: what the
-      # node IS, and what the piece RETURNS.
-      - or:
-          # the keyword
-          - kind: { own: { is: { equals: ClassDeclaration } } }
-          # a factory handing back an object whose every member is a method: the
-          # dependencies are closed over, exactly like a class's fields
+                - kind: { parent: { is: { equals: PropertyAssignment } } }
+                - kind: { parent: { is: { equals: ObjectLiteralExpression } } }
           - returns:
               any:
                 and:
                   - exprKind: { equals: ObjectLiteralExpression }
-                  # …и он НЕ пустой: у `{}` «все члены — методы» верно по
-                  # пустоте, и пустой объект становился классом.
-                  - members: { length: { gt: 0 } }
-                  - members: { every: { type: { contains: "=>" } } }
-        report:
-          code: remove
-          description: "`{what}` is a class: state and behaviour bound into one thing. The backend is functional + mobx — state lives in a store, behaviour in plain functions."
-          fix:
-            message: "Replace it with a mobx store (the feature's `store.ts` `t.model`) for the state and plain functions for the behaviour."
+                  # More than one member, and at least one of them a method or a
+                  # function value: that is a service object, not a data literal.
+                  - members: { length: { gt: 1 } }
+                  - members:
+                      any:
+                        or:
+                          - is: { equals: MethodDeclaration }
+                          - type: { contains: "=>" }
+    report:
+      code: remove
+      description: "`{what}` is a factory: it builds an object of functions."
+      fix:
+        message: Delete it and unfold the functions it returns into plain functions of the owning feature.
 
+  # Classes: the codebase is a mobx-state-tree store plus plain functions.
+  - id: no-classes
+    ignore: [{ node: backend-test }]
+    infer:
+      - kind: { own: { is: { in: [ClassDeclaration, ClassExpression] } } }
+    report:
+      code: remove
+      description: "`{what}` is a class."
+      fix:
+        message: Use a store for state and plain functions for behaviour.
+
+  # `@md-prettify/utils/x` reaches past the package's front door. The barrel is
+  # the package's one import path.
   - id: import-through-package-index
     where: [{ node: root }]
-    ignore:
-      - node: examples
     infer:
       - imports:
           any:
-            source: { matches: "@md-prettify/*/*" }
-        report:
-          code: rewrite
-          description: "This file imports from a package SUBPATH (`@md-prettify/<pkg>/<file>`), which exposes the package's internals instead of its index."
-          fix:
-            message: "Import from the package itself (`@md-prettify/utils`, `@md-prettify/types`) and let its `index.ts` re-export what the package offers."
+            source: { matches: "^@md-prettify/[^/]+/.+$" }
+    report:
+      code: rewrite
+      description: "`{file}` imports past the package index."
+      fix:
+        message: Import from the package root (`@md-prettify/utils`), never a file inside it.
 
-  # The backend and the packages are host-NEUTRAL: the same code must run inside
-  # VS Code and inside WebStorm. A host API import belongs to the adapter package
-  # that speaks for that host, and to nothing else.
+  # The backend and the shared packages are IDE-agnostic. `vscode-textmate` is a
+  # tokenizer, not a host API: it is deliberately not in this list.
   - id: no-ide-imports-in-app
     where: [{ node: backend }, { node: packages-utils }, { node: packages-types }]
     infer:
       - imports:
           any:
-            # `vscode` / `webstorm` are the hosts an adapter speaks for. A TOKENIZER
-            # (`vscode-textmate`) is not a host API: it is a library that must run in
-            # every IDE, so listing it here told shared code to stop doing its job.
             source: { in: [vscode, webstorm] }
-        report:
-          code: rewrite
-          description: "This file calls the `{source}` host API, but it is shared code — it has to run in every IDE."
-          fix:
-            message: "Move this call behind the `Host` interface and let the adapter do it."
+    report:
+      code: rewrite
+      description: "`{file}` imports the IDE host API into IDE-agnostic code."
+      fix:
+        message: Call the host behind the `Ide` interface, from the adapter package.
+      location: { node: packages-vscode }
 
-
-  #*******************************************************************************************#
-  #************************************* BASE ************************************************#
-  #*******************************************************************************************#
+  # `require` is a runtime lookup the bundler cannot follow.
   - id: no-require
     infer:
-      # 1. A CommonJS import anywhere in the file, module scope or inside a piece.
-      - imports:
-          any:
-            form: { equals: require }
-        report:
-          code: rewrite
-          description: "This file takes `{source}` through `require(...)`, so the dependency runs when the line runs, is untyped until guessed, and does not appear in the module's own import block."
-          fix:
-            message: "Replace it with an `import` statement at the top of the file (`import * as fs from 'fs'` for a whole module, `import { x } from 'y'` for a symbol). If the module must stay lazy, that is a reason to say so where the dependency is declared — not a reason to hide it in a function body."
-      # 2. A call to `require` itself: `require.resolve(…)`, `require.cache`, …
-      - calls:
-          any:
-            origin: { equals: require }
-            action: { not: { equals: require } }
-        report:
-          code: rewrite
-          description: "`{what}` calls `require.{action}`, reaching into the CommonJS loader at runtime."
-          fix:
-            message: "Drop the `require` call. A path that has to be RESOLVED is a module specifier: import the module and let the bundler resolve it, or resolve the path from the module's own location (`import.meta.url`) — never through the CommonJS loader."
+      - or:
+          - imports: { any: { form: { equals: require } } }
+          - calls: { any: { origin: { equals: require } } }
+    report:
+      code: rewrite
+      description: "`{file}` uses `require`."
+      fix:
+        message: Use a static `import`.
 
+  # Every function the packages publish is documented, and the doc says what the
+  # parameters are.
   - id: jsdoc-required
     where: [{ node: packages }]
     infer:
-      # A function at MODULE scope (exported or not) must carry a proper JSDoc
-      # block: multi-line, an `@param` for EVERY parameter, an `@returns` when it
-      # yields a value, one tag per line. A variable, a loop counter or a nested
-      # helper is never asked.
-      #
-      # (1) no MULTI-LINE block at all
-      - kind:
-          own: { is: { in: [FunctionDeclaration, ArrowFunction, FunctionExpression, MethodDeclaration] } }
-          descendants:
-            none:
-              is: { equals: JSDoc }
-              snippet: { contains: "\n" }
-        location: { piece: { isNull: true } }
-        report:
-          code: add
-          description: "`{what}` is a function in a package with no multi-line JSDoc block."
-          fix:
-            message: "Write a multi-line `/** … */` block above `{what}` explaining WHY it exists, with one `@param {Type} name why` per parameter and an `@returns {Type} why` for the value it yields."
-      # (2) some parameter has no own `@param` (tag count != parameter count)
-      - kind:
-          own: { is: { in: [FunctionDeclaration, ArrowFunction, FunctionExpression, MethodDeclaration] } }
-          descendants:
-            where:
-              filter: { is: { equals: JSDocParameterTag } }
-              by:
-                length: { not: { equals: "$parameters.length" } }
-        location: { piece: { isNull: true } }
-        report:
-          code: add
-          description: "`{what}` documents a different number of parameters than it takes: every parameter needs its own `@param` on its own line."
-          fix:
-            message: "Add a `@param {Type} name why the caller passes it` line for EVERY parameter — one per line."
-      # (3) a `@param` names something that is not a parameter
-      - kind:
-          own: { is: { in: [FunctionDeclaration, ArrowFunction, FunctionExpression, MethodDeclaration] } }
-          descendants:
-            where:
-              filter: { is: { equals: JSDocParameterTag } }
-              by:
-                not:
-                  every:
-                    name: { in: "$parameters.name" }
-        location: { piece: { isNull: true } }
-        report:
-          code: add
-          description: "`{what}` has a `@param` for a name that is not one of its parameters."
-          fix:
-            message: "Make every `@param` name match a real parameter."
-      # (4) yields a value but has no `@returns`
-      - kind:
-          own: { is: { in: [FunctionDeclaration, ArrowFunction, FunctionExpression, MethodDeclaration] } }
-          descendants:
-            none: { is: { equals: JSDocReturnTag } }
-        returns: { any: { exprKind: { isSet: true } } }
-        location: { piece: { isNull: true } }
-        report:
-          code: add
-          description: "`{what}` returns a value but has no `@returns` in its JSDoc."
-          fix:
-            message: "Add an `@returns {Type} why` line describing the value the function yields."
-      # (5) two tags share a line — each tag must be on its own line
-      - kind:
-          own: { is: { in: [FunctionDeclaration, ArrowFunction, FunctionExpression, MethodDeclaration] } }
-          descendants:
-            where:
-              filter: { is: { in: [JSDocParameterTag, JSDocReturnTag] } }
-              by:
-                not:
-                  unique: { field: line }
-        location: { piece: { isNull: true } }
-        report:
-          code: add
-          description: "`{what}` has two JSDoc tags on the same line: every tag must be on its own line."
-          fix:
-            message: "Put every `@param` / `@returns` tag on its own line."
+      - and:
+          - kind: { own: { is: { in: [FunctionDeclaration, MethodDeclaration] } } }
+          - location: { piece: { isNull: true } }
+          - not:
+              kind:
+                descendants:
+                  any:
+                    is: { equals: JSDoc }
+    report:
+      code: add
+      description: "`{what}` carries no doc comment."
+      fix:
+        message: Add a `/** … */` block above it that names its parameters and its return value.
 
+  # The package index is the one place a name is re-exported; anywhere else a
+  # re-export, or a function whose whole body forwards one call, is a second
+  # name for the same thing.
   - id: no-re-exports
-    ignore:
-      - node: backend-root-store
-      - node: backend-test
-      # A public entry point and the host contract ARE the surface they publish:
-      # re-exporting there is the API, not a hidden edge.
-      - node: backend-host
-      - node: backend-main-controller
+    where: [{ node: apps }, { node: packages }]
+    ignore: ["packages/*/index.ts"]
     infer:
-      - exports:
-          any:
-            from: { isSet: true }
-        report:
-          code: remove
-          description: "This file re-exports symbols from another module (`export … from`), which hides where the symbol really comes from."
-          fix:
-            message: "Delete the `export … from` line and import the symbol from its own module where it is used."
-      # A function whose WHOLE body is one forwarded call is the same thing
-      # spelled as a wrapper: `export const xAction = (s, p) => x({ ...p })`.
-      # The edge it adds is invisible, and the caller could import `x` directly.
-      - kind: { own: { is: { in: [ArrowFunction, FunctionDeclaration, FunctionExpression] } } }
-        # A wrapper is a NAME people import; an inner callback has no name of its
-        # own and is never imported, so it is not a re-export of anything.
-        name: { isSet: true }
-        # the body ONLY produces the result of ONE direct call — `() => f(...)`,
-        # `{ return f(...); }`. `bare` = the callee is a plain name (an imported
-        # or declared function), not a member like `Array.from` or `t.optional`
-        # — those CONSTRUCT something, they do not hand the work on.
-        calls:
-          length: { equals: 1 }
-          any: { bare: { equals: true } }
-        returns:
-          length: { equals: 1 }
-          any: { exprKind: { equals: CallExpression } }
-        # …and the body does nothing else: one assignment in there
-        # (`if (offset > text.length) offset = text.length;`) means the function
-        # prepares its arguments, so it is work, not a renamed import.
-        assignments: { length: { equals: 0 } }
-        exported: { equals: true }
-        report:
-          code: remove
-          description: "`{what}` only forwards to another function — a re-export written as a wrapper."
-          fix:
-            message: "Delete `{what}` and call the original function directly."
+      - exports: { any: { from: { isSet: true } } }
+      # A function whose whole body forwards one call: the single return hands
+      # back the call's own value, and there is nothing else in it.
+      - and:
+          - kind: { own: { is: { equals: FunctionDeclaration } } }
+          - returns: { at: { index: 0, exprKind: { in: [CallExpression, AwaitExpression] } } }
+          - calls: { length: { equals: 1 } }
+          - branches: { length: { equals: 0 } }
+          - assignments: { length: { equals: 0 } }
+    report:
+      code: rewrite
+      description: "`{file}` re-exports a name it does not define."
+      fix:
+        message: Import the name from where it is declared; the package index is the only re-export.
 
-  - id: no-props-drilling
-    infer:
-      # `kind.chain` is the LIST OF LINKS this piece calls through — nothing is
-      # counted in the engine. What counts is a query: take the links that are not
-      # a way to reach the state (`getRoot()`, `getStore()` — reaching the store is
-      # the end of the chain, not one more step), and ask how many are left.
-      - kind:
-          chain:
-            where:
-              filter: { name: { not: { in: [getStore, getRoot, getParent, get] } } }
-              by: { length: { gt: 3 } }
-        report:
-          code: remove
-          description: "`{what}` reaches the state through more than three calls: {chain}. The write happens at the far end, so this line shows none of it."
-          fix:
-            message: "Break the chain. Delete every link between `{what}` and the function that actually writes the state — each one that only forwards its arguments — and call the writer directly from here. The path is an entry point calling an action, and the action writing the store: three calls is the LIMIT, not a target. A link that does real work is an action of its own and moves into the feature's `actions/` as its own file. Do not hand a callback down the same path instead — the chain would still be there, only spelled differently."
-
+  # A package never depends on the application.
   - id: import-flow
     where: [{ node: packages }]
-    # NO EXCEPTION. The arrow is one-way: `package` → `app` is allowed (the app
-    # is the layer above), `app` → `package` is not. An adapter that imports
-    # `apps/backend/index` breaks that arrow, and being "the outermost layer"
-    # does not make it the app: the app publishes its contract through
-    # `packages/types`, and whatever the adapter needs has to live there.
     infer:
-      # `imports` holds `import type` too, and that is deliberate: a type the
-      # package NAMES but does not run still points the arrow app-ward, so it is
-      # the same violation and it names the same module.
-      - imports:
-          any:
-            resolved: { startsWith: "apps/" }
-        report:
-          code: rewrite
-          description: "This package imports from the application (`{source}`) — a package sits below the app and must not depend on it, not even for a type."
-          fix:
-            message: "Remove this import: the declaration it needs has to live in this package (or in `packages/types`), not in the app that consumes it."
+      - imports: { any: { resolved: { startsWith: "apps/" } } }
+    report:
+      code: rewrite
+      description: "`{file}` imports from `apps/`: the dependency points the wrong way."
+      fix:
+        message: Move what the package needs into the package; the application depends on packages, never the reverse.
 
+  # A function with no body to speak of: it calls nothing, writes nothing,
+  # returns nothing.
   - id: no-empty-functions
-    ignore:
-      - node: backend-test
+    where: [{ node: apps }, { node: packages }]
+    ignore: [{ node: backend-test }]
     infer:
-      # Does nothing: no call, no write, no value — and it has a body at all.
-      # The kind is named because a `const f = () => { … }` is TWO candidates (the
-      # variable and the function), and only the function has a body.
-      - calls: { length: { equals: 0 } }
-        assignments: { length: { equals: 0 } }
-        returns: { length: { equals: 0 } }
-        kind:
-          own: { is: { in: [FunctionDeclaration, FunctionExpression, ArrowFunction, MethodDeclaration, GetAccessor, SetAccessor] } }
-          descendants: { any: { is: { equals: Block } } }
-        name: { isSet: true }
-        report:
-          code: remove
-          description: "`{what}` has an empty body. It either must do something or not exist."
-          fix:
-            message: "Implement it, or delete it and its call sites."
+      - and:
+          - kind: { own: { is: { in: [FunctionDeclaration, MethodDeclaration, ArrowFunction, FunctionExpression] } } }
+          - name: { isSet: true }
+          - calls: { length: { equals: 0 } }
+          - assignments: { length: { equals: 0 } }
+          - returns: { length: { equals: 0 } }
+    report:
+      code: remove
+      description: "`{what}` is a function with an empty body."
+      fix:
+        message: Remove it, or implement what its name promises.
 
+  # A function that only forwards one call is a second name for the same thing.
   - id: no-useless-functions
-    ignore:
-      - node: backend-test
-    infer:
-      # ONE return, no branches, no locals.
-      - kind:
-          own: { is: { in: [FunctionDeclaration, ArrowFunction, FunctionExpression, MethodDeclaration] } }
-          # a lambda held by an object property is a field, not a name to inline
-          parent: { is: { notIn: [PropertyAssignment] } }
-        name: { isSet: true }
-        # a local is work of its own
-        assignments: { length: { equals: 0 } }
-        # a branch is a rule the caller must not restate
-        branches: { length: { equals: 0 } }
-        returns:
-          length: { equals: 1 }
-          # except a template: that BUILDS a value
-          any:
-            exprKind: { not: { in: [TemplateExpression] } }
-        report:
-          code: remove
-          description: "`{what}` is one expression given a name: its whole body is a single `return`, with no branch, no local and nothing the caller could not read in place."
-          fix:
-            message: "Inline it at the call sites and delete `{what}`. Do not «fix» it by adding a branch, a check or a variable that does nothing — that passes the check and leaves the same nothing behind. If the expression really is a rule the caller must not restate, keep the function and make it carry that rule: a guard with a reason, a branch, a computed value."
-      # THE SAME SHAPE, VOID: one call and nothing else.
-      - kind:
-          own: { is: { in: [FunctionDeclaration, ArrowFunction, FunctionExpression, MethodDeclaration] } }
-          parent: { is: { notIn: [PropertyAssignment] } }
-        name: { isSet: true }
-        assignments: { length: { equals: 0 } }
-        branches: { length: { equals: 0 } }
-        returns: { length: { equals: 0 } }
-        calls: { length: { equals: 1 } }
-        report:
-          code: remove
-          description: "`{what}` is one call given a name: its whole body is that single call, and the caller could make it directly."
-          fix:
-            message: "Inline it at the call sites and delete `{what}`. If the call needs a guard or a prepared argument, that is the function's job — but then it is the guard that has to be visible here, not a second name for the same call."
-
-  - id: place-where-it-called
     where: [{ node: apps }, { node: packages }]
+    ignore: [{ node: backend-test }]
     infer:
-      # 0. Nothing uses it. Not a style question: the repo pays for code every
-      #    reader has to rule out — wherever the helper sits.
-      - role: { equals: pureFunction }
-        references: { usedIn: { length: { equals: 0 } } }
-        report:
-          code: remove
-          description: "`{what}` is called from nowhere — nothing in the repo needs it."
-          fix:
-            message: "Delete it: a helper kept 'for later' is code every reader has to rule out."
-      # 1. It IS in the shared home and exactly one file uses it: not shared code,
-      #    but that file's own step. The caller's place IS the destination, so the
-      #    rule names it.
-      - role: { equals: pureFunction }
-        references: { usedIn: { length: { equals: 1 } } }
-        location: { node: packages-utils }
-        report:
-          code: rules
-          description: "`{what}` is called from one file only (`{usedIn}`) — shared code starts at two callers, so this is that file's own step."
-          fix:
-            message: "Move `{what}` into `{usedIn}` and stop exporting it through `packages/utils`: one caller is not sharing."
-      # 2. It is NOT in the shared home and two or more files use it: code the
-      #    whole repo needs is living in one feature's folder. The destination is
-      #    the shared home itself, which the tree answers for — the rule names the
-      #    role, never a path.
-      #    A STORE file is excluded: what it hands out (`getRoot`, a view) is the
-      #    store's own surface, not a helper someone parked there — its home is
-      #    the store, and the store declares it.
-      - role: { equals: pureFunction }
-        references: { usedIn: { length: { gte: 2 } } }
-        not: { location: { node: packages-utils } }
-        file: { roles: { none: { in: [rootStore, storeModel] } } }
-        report:
-          code: move
-          description: "`{what}` is called from more than one place, and it lives inside one feature — shared code in a feature's folder is code only that feature can find."
-          fix:
-            message: "Move `{what}` into `{destination}`: two or more callers make it shared code, and `packages/utils` is where the rest of the repo already looks for it. Leave behind only what one caller needs."
-            location: [{ node: packages-utils }]
+      - and:
+          - kind: { own: { is: { in: [FunctionDeclaration, MethodDeclaration, ArrowFunction, FunctionExpression] } } }
+          - name: { isSet: true }
+          # A stub that satisfies an interface is a shape, not a function with a
+          # body of its own; a free function that only forwards a call is not.
+          - not:
+              or:
+                - kind: { parent: { is: { equals: PropertyAssignment } } }
+                - kind: { parent: { is: { equals: ObjectLiteralExpression } } }
+          - returns: { at: { index: 0, exprKind: { in: [CallExpression, AwaitExpression] } } }
+          - calls: { length: { equals: 1 } }
+          - branches: { length: { equals: 0 } }
+          - assignments: { length: { equals: 0 } }
+          - not:
+              kind:
+                descendants:
+                  any:
+                    is: { equals: VariableDeclaration }
+    report:
+      code: remove
+      description: "`{what}` only forwards one call."
+      fix:
+        message: Delete it and call what it calls.
 
-  - id: no-name-repeats-its-neighbours
-    where: [{ node: apps }, { node: packages }]
-    ignore:
-      - node: backend-test
+  # A plain function is never handed a store: state is written by actions, read
+  # by controllers, never passed into a helper.
+  - id: no-store-argument-to-a-helper
+    where: [{ entity: pureFunction }]
     infer:
-      # 1. The file is named exactly after its own folder: `store/store.ts`.
-      #    The folder is the second-to-last SEGMENT of the path — the place does
-      #    not keep a `dir` string beside the segments it is made of.
-      - location:
-          segments:
-            at: { index: -2, equals: "$location.fileName" }
-        report:
-          code: rewrite
-          description: "`{basename}` is named after its own folder (`{dir}`) — the name says where it is instead of what it does."
-          fix:
-            message: "Rename it after the one job it does: the folder already says the rest."
-      # 2. One of this name's words is a word a neighbour's name is made of:
-      #    `decorations.ts` next to `load-decorations.ts` is the same concern
-      #    spelled twice. A neighbour is a PLACE — `siblings` holds objects with
-      #    the same fields as this file (`name`, `fileName`, `ext`, `words`, …) —
-      #    so the rule navigates into one and compares its words with
-      #    `$location.words`. Nothing is chopped here: the words are a fact.
-      - location:
-          siblings:
-            any:
-              words:
-                any:
-                  in: "$location.words"
-        report:
-          code: merge
-          description: "`{basename}` repeats a name its neighbour already has — one concern spelled twice in `{dir}`, so a reader has to open both to tell them apart."
-          fix:
-            message: "Merge it with the file it repeats, or rename it after the work it does."
+      - parameters: { any: { typeFile: { endsWith: "/store.ts" } } }
+    report:
+      code: rewrite
+      description: "`{what}` takes a store as a parameter."
+      fix:
+        message: Read the store in the action or the controller, and pass the plain value in.
 
-
-
-  - id: no-large-folders
-    # EVERY source folder: the limit is about a human reading a folder, and a
-    # package with 44 files is exactly as unscannable as a feature folder. It used
-    # to name only `apps`, so `packages/utils` (44 files) was never checked.
-    where: [{ node: apps }, { node: packages }]
-    ignore:
-      - node: backend-test
-    dedupeBy: [{ node: backend-feature }]
-    infer:
-      # A PACKAGE of helpers is not a folder to split. Every file there is code a
-      # feature needed and nothing owned — subfolders would only hide that, and
-      # the 32nd file would still have no owner.
-      - location:
-          path: { startsWith: "packages/" }
-          files: { length: { gt: 7 } }
-        report:
-          # No geometry: nothing moves on its own, every file goes to a DIFFERENT
-          # owner — the rule can only say the principle.
-          code: rules
-          description: "Folder `{dir}` holds {files} files — the limit is 7. This is not folder sprawl: it is code no feature owns."
-          fix:
-            message: "Do NOT split it into subfolders — a package is not a home. Send each file to its OWNER: the shape to that feature's `type.ts`, the behaviour to its `actions/`, the sequencing to its `controller.ts`, the state to its `store.ts`. What stays here is only what two or more callers share."
-      # An app folder this size is two features sharing one name.
-      - location:
-          path: { not: { startsWith: "packages/" } }
-          files: { length: { gt: 7 } }
-        report:
-          code: split
-          description: "Folder `{dir}` holds {files} files — the limit is 7. A folder this large is not scannable."
-          fix:
-            message: "Split it by JOB: a feature is `store.ts` + `actions/` + `controller.ts` + `type.ts` — a folder this size is usually two features sharing one name, so give the second one its own folder."
-
+  # A file that is too long is a file doing too much.
   - id: no-oversized-files
     infer:
-      # `lines` is the LIST of line numbers, so the size is its length — `gt`
-      # comparing the list to a number was never true, and this rule silently
-      # never fired.
       - lines: { length: { gt: 200 } }
-        report:
-          code: split
-          description: "File is {lines} lines (max 200). Split it into smaller, focused modules."
-          fix:
-            message: "Extract cohesive groups of functions/types into separate files following the feature-folder layout."
-  - id: one-responsibility
+    report:
+      code: split
+      description: "`{basename}` is {lines} lines long."
+      fix:
+        message: "Split it by job: one file, one thing."
+
+  # A folder that keeps growing is a folder whose owners stopped taking their
+  # files back. A package's files belong to the package; anything else is split.
+  - id: no-large-folders
+    where: [{ node: packages }]
     infer:
-      # FILE: only a REAL conflict — helpers (which must move to `packages/utils`
-      # and may touch no store) living in the same file as code that writes the
-      # store. Types next to helpers are fine — flagging every mix was noise.
+      - location:
+          files:
+            where:
+              filter: { endsWith: ".ts" }
+              by: { length: { gt: 7 } }
+    dedupeBy: [{ node: packages }]
+    report:
+      code: split
+      description: "`{dir}` keeps more than seven source files."
+      fix:
+        message: Send each file to the feature that owns it; do not split the folder.
+
+  # One file, one job: a file that both declares a type to run and runs it is
+  # two files living in one.
+  - id: one-responsibility
+    where: [{ node: apps }, { node: packages }]
+    infer:
       - and:
-          - roles: { any: { equals: pureFunction } }
-          - roles: { any: { equals: action } }
-        report:
-          code: split
-          description: "This file holds both `pureFunction` helpers and `action` code that writes the store (`{roles}`). A helper must move to `packages/utils` and may not touch the store, an action must stay in the feature — the two rules cannot both be satisfied here."
-          fix:
-            message: "Split it: helpers to `packages/utils`, the store-writing code to the feature's `actions/`."
-      # FUNCTION: the same demand one level down.
-      - declarations:
-          where:
-            # A local value the function CREATES for itself — a call, a `new`, a
-            # literal. No type is named: whether it is a map, a set or an array
-            # is the author's business; what matters is that this function
-            # builds several independent pieces of state of its own.
-            filter:
-              # What makes it a container is the SHAPE of its type, never a list
-              # of library names: a generic (`X<…>`) or an array (`X[]`) in the
-              # type position IS a container, whatever the library calls it.
-              type:
-                or:
-                  - { matches: "*<*" }
-                  - { matches: "*[]" }
-              # …and it is CREATED here (`new X()`, `[]`) rather than aliased from
-              # a parameter (`const x = state` — that is not state of its own).
-              initializer:
-                is: { in: [CallExpression, NewExpression, ArrayLiteralExpression, ObjectLiteralExpression] }
-            by:
-              length: { gt: 1 }
-        report:
-          code: split
-          description: "`{what}` builds several independent local values (limit 1) — it is accumulating several pieces of state, i.e. doing several things at once."
-          fix:
-            message: "Split it: each value belongs to its own function; the original becomes a thin orchestrator that passes state between them."
+          - entities: { any: { equals: pureFunction } }
+          - entities: { any: { equals: action } }
+    report:
+      code: split
+      description: "`{file}` both holds a plain function and an action."
+      fix:
+        message: "Split it: the action writes the store, the plain function does not."
