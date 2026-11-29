@@ -16,3 +16,4 @@ apps/**/*.js
 apps/**/*.js.map
 !packages/eslint/**/*.js
 
+.artifacts/

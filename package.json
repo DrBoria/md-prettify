@@ -20,6 +20,7 @@
     "lint": "eslint apps packages",
     "typecheck": "tsc -p apps/backend/tsconfig.json --noEmit && tsc -p packages/vscode-extension/tsconfig.json --noEmit && tsc -p packages/webstorm-extension/tsconfig.json --noEmit && tsc -p packages/types/tsconfig.json --noEmit && tsc -p packages/utils/tsconfig.json --noEmit",
     "build": "rm -rf packages/types/out packages/utils/out && tsc -p packages/types/tsconfig.build.json && tsc -p packages/utils/tsconfig.build.json",
+    "architecture": "node node_modules/@md-code/follow-architecture/dist/bin/follow-architecture.js $(node scripts/fa-ignore.mjs)",
     "check": "bash scripts/guard.sh 'pnpm format && pnpm build && pnpm lint && pnpm typecheck'",
     "test": "bash scripts/guard.sh 'bash scripts/test-all.sh'"
   },

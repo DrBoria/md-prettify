@@ -63,6 +63,23 @@ Feel free to contribute your own configurations for other languages!
 
 Complete guide, how to [Build Your Custom Config](./examples/custom-config.md)
 
+## Development
+
+Everything the extension does can be checked from the repository root:
+
+```bash
+pnpm lint          # the ESLint passes, the architecture rule included
+pnpm architecture  # the same rule as a standalone scan, same scan scope
+```
+
+Both read ONE scan scope: `REPO_IGNORE` / `NOT_LINTED` in `eslint.config.mjs`.
+`pnpm architecture` expands to
+`node node_modules/@md-code/follow-architecture/dist/bin/follow-architecture.js --ignore 'examples/**' --ignore 'reports/**' …`
+— the flags are printed by `scripts/fa-ignore.mjs` from that same constant, so a
+lint run and a scan run never disagree about which files they cover. Add
+`ARCH_OVERVIEW=1` to `pnpm lint` to also write the graph page
+(`reports/architecture/overview.html`).
+
 ## Support Me:
 
 If you find this extension useful, please consider donating to support its development:

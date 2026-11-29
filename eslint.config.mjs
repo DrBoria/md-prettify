@@ -17,6 +17,29 @@ const utilsUniqueness = require("@md-code/utils-uniqueness");
 const entitiesUniqueness = require("@md-code/entities-uniqueness");
 const componentUniqueness = require("@md-code/component-uniqueness");
 
+// THE REPOSITORY'S SCAN SCOPE, stated once. `@md-code/follow-architecture` ships
+// no paths of its own any more (0.3.3: `IGNORE_PATHS` is empty), so "what is not
+// md-prettify" is md-prettify's to say — and it says it once, here:
+//
+// - `NOT_LINTED` is the part ESLint itself must stay out of (scratch data, lint
+//   catalogs, build output, the e2e dump);
+// - `REPO_IGNORE` is the whole scope the architecture rule is not asked about,
+//   i.e. `NOT_LINTED` PLUS the exception files documented below.
+//
+// The two are one list, not two opinions about it: the flat `ignores` below reads
+// `NOT_LINTED`, the rule option reads `REPO_IGNORE`, and the CLI run prints
+// `REPO_IGNORE` as `--ignore <glob>` flags (`scripts/fa-ignore.mjs`). A lint run
+// and a scan run therefore cover the same files.
+const NOT_LINTED = [
+	"examples/**",
+	"reports/**",
+	"**/out/**",
+	"**/dist/**",
+	"**/coverage/**",
+	"**/.vscode-test/**",
+	"e2e-out.json",
+];
+
 // The architecture rule SCANS the repository itself (it builds the tree and the
 // file list by walking the FS), so it needs its own skip list — ESLint's
 // `ignores` does not feed a rule option; it only stops files from being linted.
@@ -39,12 +62,15 @@ const ARCH_IGNORED_DIRS = ["node_modules", "out", ".vsstage", ".vsix-stage", "re
 //   `pureFunction` `documentSnapshot`/`editorSnapshot`", which is a false
 //   positive: the adapter calls the util, it does not re-implement it. An
 //   adapter file IS the host boundary, so no rule is asked about it.
-const ARCH_IGNORED_PATHS = [
+const ARCH_EXCEPTIONS = [
 	"packages/utils/debounce.ts",
-	"examples/**",
 	"packages/vscode-extension/ide-adapter.ts",
 	"packages/webstorm-extension/ide-adapter.ts",
 ];
+
+// What a CLI run skips, in the rule's terms: the not-linted part plus the
+// exceptions — the same constant the rule reads.
+export const REPO_IGNORE = [...NOT_LINTED, ...ARCH_EXCEPTIONS];
 // The rule writes its own report: by default to `reports/architecture-report.md`
 // (the same `reports/` convention as the three uniqueness catalogs below), so no
 // `exportPath` option is needed here. Add `exportPath: "<path>"` to move it,
@@ -65,7 +91,7 @@ const architectureRule = [
 	{
 		config: "architecture.yaml",
 		ignoreDirs: ARCH_IGNORED_DIRS,
-		ignores: ARCH_IGNORED_PATHS,
+		ignores: REPO_IGNORE,
 		exportPath: ARCH_OVERVIEW_PATH,
 		// The repo ships no `scripts/index-warm.mjs`, so the shared index gate
 		// would report "the index is not built" on every file and check none of
@@ -88,9 +114,10 @@ const architectureRule = [
 // from there).
 export default [
 	{
-		// Scratch/sample data, lint catalogs, and build output — not source,
-		// not typed, not linted.
-		ignores: ["examples/**", "reports/**", "out/**", "apps/backend/out/**"],
+		// Scratch/sample data, lint catalogs, build output and the e2e dump — not
+		// source, not typed, not linted. The same constant is half of the architecture
+		// rule's `ignores`, so the two lists cannot drift.
+		ignores: NOT_LINTED,
 	},
 	{
 		basePath: here,
