@@ -27,7 +27,7 @@
   "devDependencies": {
     "@md-code/component-uniqueness": "^0.3.2",
     "@md-code/entities-uniqueness": "^0.3.2",
-    "@md-code/follow-architecture": "^0.3.3",
+    "@md-code/follow-architecture": "^0.3.4",
     "@md-code/utils-uniqueness": "^0.3.2",
     "@md-prettify/eslint": "workspace:*",
     "@vscode/test-electron": "^3.1.0",

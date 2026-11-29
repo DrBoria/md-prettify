@@ -15,8 +15,8 @@ importers:
         specifier: ^0.3.2
         version: 0.3.2(eslint@9.39.5(jiti@1.21.7))(immer@11.2.9)(react@18.3.1)
       '@md-code/follow-architecture':
-        specifier: ^0.3.3
-        version: 0.3.3(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)
+        specifier: ^0.3.4
+        version: 0.3.4(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)
       '@md-code/utils-uniqueness':
         specifier: ^0.3.2
         version: 0.3.2(eslint@9.39.5(jiti@1.21.7))
@@ -362,8 +362,8 @@ packages:
       '@md-code/sections':
         optional: true
 
-  '@md-code/follow-architecture@0.3.3':
-    resolution: {integrity: sha512-EFgLaq6aGNHfpuDvaRtGxnHJxblP5PUvnfiYjsoDdaR6X+j025ltUQdsXT+1XEBLo58kCPkU9KXv3Q+QzkZlDA==}
+  '@md-code/follow-architecture@0.3.4':
+    resolution: {integrity: sha512-4RksFgRTBeUOiUii3qnMBf+trKNt0SEB7UO3FFpE4Tt1DBbqqlpEy9sydmtiw/91QaV876USCSC0nLRa9e2gxg==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -2264,7 +2264,7 @@ snapshots:
       - react-redux
       - use-sync-external-store
 
-  '@md-code/follow-architecture@0.3.3(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)':
+  '@md-code/follow-architecture@0.3.4(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)':
     dependencies:
       '@md-code/utils': 0.0.2
       '@typescript-eslint/parser': 8.72.1(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)
