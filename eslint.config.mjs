@@ -28,7 +28,7 @@ const componentUniqueness = require("@md-code/component-uniqueness");
 //
 // The two are one list, not two opinions about it: the flat `ignores` below reads
 // `NOT_LINTED`, the rule option reads `REPO_IGNORE`, and the CLI run prints
-// `REPO_IGNORE` as `--ignore <glob>` flags (`scripts/fa-ignore.mjs`). A lint run
+// `REPO_IGNORE` as `--ignore <glob>` flags (`scripts/fa.mjs`). A lint run
 // and a scan run therefore cover the same files.
 const NOT_LINTED = [
 	"examples/**",
